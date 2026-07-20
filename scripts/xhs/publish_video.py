@@ -78,14 +78,24 @@ def fill_publish_video_form(page: Page, content: PublishVideoContent) -> None:
 
 
 def click_publish_video_button(page: Page) -> None:
-    """点击视频发布按钮。
+    """触发视频发布。
+
+    复用图文发布同款机制：XHS 把发布/暂存按钮包成 <xhs-publish-btn> Vue web
+    component + closed shadow DOM，host 上挂着 'publish' 自定义事件 —— 直接
+    dispatchEvent 触发，不依赖 selector/坐标/扩展点击路径，也不受反爬鼠标
+    事件指纹检测影响。
 
     Args:
         page: CDP 页面对象。
+
+    Raises:
+        PublishError: 未找到 host 或按钮被禁用。
+        AccountRiskControlError: 账号被风控（如 code=-9136）。
     """
+    from .publish import click_publish_button
+
     _wait_for_publish_button_clickable(page)
-    page.click_element(PUBLISH_BUTTON)
-    time.sleep(3)
+    click_publish_button(page)
     logger.info("视频发布完成")
 
 
@@ -104,7 +114,12 @@ def _upload_video(page: Page, video_path: str) -> None:
 
 
 def _wait_for_publish_button_clickable(page: Page) -> None:
-    """等待发布按钮可点击（视频处理可能需要较长时间）。"""
+    """等待发布按钮可点击（视频处理可能需要较长时间）。
+
+    XHS 把发布按钮包成 <xhs-publish-btn> Vue web component + closed shadow DOM，
+    真正的可用判断在 host 的属性上，不要用旧 selector（div.btn-wrapper 会命中
+    侧栏"发布笔记"入口，与发布按钮同名但无关）。
+    """
     max_wait = 600.0  # 10 分钟
     start = time.monotonic()
 
@@ -112,14 +127,14 @@ def _wait_for_publish_button_clickable(page: Page) -> None:
 
     while time.monotonic() - start < max_wait:
         clickable = page.evaluate(
-            f"""
+            """
             (() => {{
-                const btn = document.querySelector({_js_str(PUBLISH_BUTTON)});
-                if (!btn) return false;
-                const rect = btn.getBoundingClientRect();
+                const host = document.querySelector('xhs-publish-btn[is-publish=\"true\"]');
+                if (!host) return false;
+                if (host.getAttribute('submit-disabled') === 'true') return false;
+                if (host.getAttribute('submit-loading') === 'true') return false;
+                const rect = host.getBoundingClientRect();
                 if (rect.width === 0 || rect.height === 0) return false;
-                if (btn.disabled) return false;
-                if (btn.classList.contains('disabled')) return false;
                 return true;
             }})()
             """

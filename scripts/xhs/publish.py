@@ -581,9 +581,28 @@ def _fill_publish_form(
 
 
 def _find_content_element(page: Page) -> str:
-    """查找内容输入框（兼容两种 UI）。"""
+    """查找内容输入框（兼容 Quill / TipTap / role=textbox 三种 UI）。"""
     if page.has_element(CONTENT_EDITOR):
         return CONTENT_EDITOR
+
+    # 新版发布页：正文编辑器从 Quill（div.ql-editor）换成 TipTap（.tiptap.ProseMirror）
+    if page.has_element(".tiptap.ProseMirror"):
+        return ".tiptap.ProseMirror"
+
+    # 通用 contenteditable 兜底：跳过标题输入框等小尺寸 contenteditable
+    found = page.evaluate(
+        """
+        (() => {
+            const el = document.querySelector('[contenteditable="true"]');
+            if (!el) return '';
+            const r = el.getBoundingClientRect();
+            if (r.width < 200 || r.height < 80) return '';
+            return 'found';
+        })()
+        """
+    )
+    if found == "found":
+        return '[contenteditable="true"]'
 
     # 查找带 placeholder 的 p 元素的 textbox 父元素
     found = page.evaluate(
